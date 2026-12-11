@@ -9,57 +9,53 @@ A static site for GitHub Pages. Each player:
 
 Everything stays hidden until the host reveals it. Then the site shows the leaderboard, who gifted whom, and everyone's guesses. The player with the most correct guesses wins.
 
-GitHub Pages can't store data, so the answers go into a free **Firebase Firestore** database. Privacy is enforced by `firestore.rules` on Google's servers, not by hiding things in the page. Nobody can read the answers early, even with the browser's dev tools.
+GitHub Pages can't store data, so the answers go into a free **Supabase** database. Privacy is enforced by the database rules in `supabase.sql`, not by hiding things in the page. Nobody can read the answers early, even with the browser's dev tools.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `index.html`, `style.css`, `app.js` | The site |
-| `config.js` | Your Firebase settings and the player list |
-| `firestore.rules` | Database security rules: private until reveal, write-once |
+| `config.js` | Supabase project address and public key, and the player list |
+| `backend-supabase.js` | Reads and writes the Supabase database |
+| `supabase.sql` | Database setup: tables and security rules |
 | `demo.js` | Local test mode (see below) |
 
-## Try it locally first
+## Try it locally
 
 ```
 python -m http.server 8000
 ```
 
-Open <http://localhost:8000/>. While `config.js` still has the `PASTE_…` placeholders, the site runs in **demo mode**. Data is saved only in your browser, and a yellow bar has buttons to auto-fill the remaining players, reveal or hide the results, and reset everything.
+Open <http://localhost:8000/>. This uses the real database. To test without touching real entries, open <http://localhost:8000/?demo>. Demo mode saves data only in your browser, and a yellow bar has buttons to auto-fill the remaining players, reveal or hide the results, and reset everything.
 
-## Setup (about 10 minutes, free)
+## Setup
 
-### 1. Firebase
-1. Go to <https://console.firebase.google.com>, click **Add project**, and give it any name. You can turn Google Analytics off.
-2. Go to **Build → Firestore Database → Create database**. Choose **production mode** and any location.
-3. Open the **Rules** tab. Replace everything with the contents of `firestore.rules`, then click **Publish**.
-4. Open the **Data** tab and click **Start collection**:
-   - Collection ID: `config`
-   - Document ID: `game`
-   - Field: `revealed`, type **boolean**, value **false**
-5. Click **⚙ Project settings → General → Your apps → Web (`</>`)** and register an app. You don't need Firebase Hosting. Copy the `firebaseConfig` values into `config.js`.
+### 1. Supabase (one time)
+1. At <https://supabase.com/dashboard>, create a **New project** on the Free plan.
+2. Open **SQL Editor → New query**, paste in all of `supabase.sql`, and click **Run**.
+3. From **Project Settings → API Keys**, copy the **Project URL** and the **publishable key** into `config.js`. Never use the secret or `service_role` key in the site.
 
 ### 2. GitHub Pages
-1. Create a new **public** repository on GitHub, for example `secret-santa`.
-2. Upload all the files in this folder (**Add file → Upload files**), or push them with git.
-3. Go to **Settings → Pages → Build and deployment**. Choose **Deploy from a branch**, then branch `main`, folder `/ (root)`, and click **Save**.
-4. After a minute your site is live at `https://<your-username>.github.io/secret-santa/`. Share that link.
+1. In the repository, go to **Settings → Pages**. Choose **Deploy from a branch**, then branch `main`, folder `/ (root)`, and click **Save**.
+2. After a minute the site is live at `https://<your-username>.github.io/secret-santa/`. Share that link.
 
 ## Running the game
 
-- **Who has played:** the status bar at the top shows who has locked in. It never shows their answers.
-- **Reveal:** in Firestore **Data**, open `config/game` and change `revealed` to `true`. Every open page updates by itself. After the reveal, nobody can submit any more.
+- **Who has played:** the status bar shows who has locked in, without their answers. It refreshes every 10 seconds.
+- **Reveal:** in Supabase, go to **Table Editor → game_config** and change `revealed` to `true`. Open pages switch to the results within about 10 seconds. After the reveal, nobody can submit any more.
 - **Hide again:** set `revealed` back to `false`.
-- **Fix a mistake** (someone submitted the wrong answers, or entered under someone else's name): in Firestore **Data**, delete that player's document in both `submissions` and `submitted`. They can then submit again.
+- **Fix a mistake** (someone submitted the wrong answers, or entered under someone else's name): in **Table Editor → submissions**, delete that player's row. They can then submit again.
 
-## Rules the site enforces
+## Rules the database enforces
 - A player can't guess for the person they're Secret Santa for.
 - Nobody can be guessed as their own Santa, and no giver can be picked twice. Each person gives exactly one gift.
-- Once a player locks in, their answers can't be changed, either from the site or by calling the database directly.
+- Each player gets one entry. It can't be changed or deleted from the site.
+- Entries can't be read until `revealed` is `true`.
 - The answer key comes from what each player says they're Secret Santa for.
 
 ## Things to know
 - **Honor system on names.** There are no logins, so someone could submit under another player's name. If that happens, use the "Fix a mistake" steps above.
-- **The host can peek.** Whoever owns the Firebase project can see entries in the Firebase console. If the host is also playing, don't open the `submissions` collection before the reveal 🙂
-- **Changing players:** edit the list in **both** `config.js` and `firestore.rules`, then publish the rules again.
+- **The host can peek.** Whoever owns the Supabase project can see entries in the Table Editor. If the host is also playing, don't open `submissions` before the reveal 🙂
+- **Free projects pause** after about a week with no visitors. If the site says "Couldn't connect", open the Supabase dashboard and click **Restore project**.
+- **Changing players:** edit the list in **both** `config.js` and `ss_players()` in `supabase.sql`. To update an existing database, run just the `create or replace function public.ss_players()` part again in the SQL Editor.

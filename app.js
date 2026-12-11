@@ -1,6 +1,5 @@
-import { firebaseConfig, PLAYERS } from "./config.js";
+import { SUPABASE_URL, SUPABASE_KEY, PLAYERS } from "./config.js";
 
-const SDK = "https://www.gstatic.com/firebasejs/10.12.2";
 const LS_KEY = "ssg-locked-as";
 
 const $app = document.getElementById("app");
@@ -12,7 +11,7 @@ const state = {
   lockedAs: localStorage.getItem(LS_KEY),
 };
 const refs = { nameSel: null };
-let fs, db;
+let backend;
 
 // ---------- tiny DOM helper (always uses textContent, never innerHTML) ----------
 function el(tag, attrs = {}, ...children) {
@@ -37,51 +36,42 @@ const byPlayerOrder = (a, b) => PLAYERS.indexOf(a) - PLAYERS.indexOf(b);
 main();
 
 async function main() {
-  const notConfigured = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE");
+  const notConfigured = !SUPABASE_URL || !SUPABASE_KEY || SUPABASE_URL.includes("PASTE");
   const demo = notConfigured || new URLSearchParams(location.search).has("demo");
 
-  if (demo) {
-    // Local test mode: fake database in localStorage (see demo.js)
-    const mod = await import("./demo.js");
-    fs = mod.fs;
-    db = fs.getFirestore();
-    mod.mountDemoBar();
-  } else {
-    const [{ initializeApp }, firestore] = await Promise.all([
-      import(`${SDK}/firebase-app.js`),
-      import(`${SDK}/firebase-firestore.js`),
-    ]);
-    fs = firestore;
-    db = fs.getFirestore(initializeApp(firebaseConfig));
+  try {
+    if (demo) {
+      // Local test mode: fake database in localStorage (see demo.js)
+      const mod = await import("./demo.js");
+      backend = mod.createDemoBackend();
+      mod.mountDemoBar();
+    } else {
+      const mod = await import("./backend-supabase.js");
+      backend = mod.createBackend(SUPABASE_URL, SUPABASE_KEY);
+    }
+  } catch (err) {
+    return showLoadError(err);
   }
 
-  let configReady = false;
-  let submittedReady = false;
-
-  fs.onSnapshot(fs.doc(db, "config", "game"), (snap) => {
-    const revealed = snap.exists() && snap.data().revealed === true;
-    const changed = revealed !== state.revealed || !configReady;
+  let started = false;
+  backend.watch(({ revealed, submitted }) => {
+    const changed = revealed !== state.revealed;
     state.revealed = revealed;
-    configReady = true;
-    updateStatus();
-    if (changed && submittedReady) render();
-  }, showLoadError);
-
-  fs.onSnapshot(fs.collection(db, "submitted"), (snap) => {
-    state.submitted = new Set(snap.docs.map((d) => d.id));
-    const first = !submittedReady;
-    submittedReady = true;
+    state.submitted = new Set(submitted);
     updateStatus();
     syncLockedNames();
-    if (first && configReady) render();
-  }, showLoadError);
+    if (!started) { started = true; render(); } else if (changed) render();
+  }, (err) => {
+    if (!started) showLoadError(err);
+    else console.warn("Refresh failed, will retry:", err);
+  });
 }
 
 function showLoadError(err) {
   console.error(err);
   $app.replaceChildren(
     el("h2", {}, "Couldn't connect"),
-    el("p", {}, "Check config.js and that the Firestore rules are published."),
+    el("p", {}, "Check your internet connection and refresh. If it still fails, the host should check that the Supabase project isn't paused and that supabase.sql has been run."),
   );
 }
 
@@ -200,16 +190,15 @@ function renderForm() {
     btn.disabled = true;
     btn.textContent = "Locking in…";
     try {
-      const batch = fs.writeBatch(db);
-      batch.set(fs.doc(db, "submissions", me), { name: me, santaFor, guesses, submittedAt: fs.serverTimestamp() });
-      batch.set(fs.doc(db, "submitted", me), { at: fs.serverTimestamp() });
-      await batch.commit();
+      await backend.submit({ name: me, santaFor, guesses });
       localStorage.setItem(LS_KEY, me);
       state.lockedAs = me;
+      state.submitted.add(me);
+      updateStatus();
       renderLocked(me);
     } catch (ex) {
       console.error(ex);
-      err.textContent = state.submitted.has(me)
+      err.textContent = ex.alreadyLocked || state.submitted.has(me)
         ? `${me} has already locked in.`
         : "Couldn't save. The game may be closed, or you can try again.";
       btn.disabled = false;
@@ -239,8 +228,8 @@ function renderLocked(me) {
 async function loadResults() {
   $app.replaceChildren(el("p", { class: "muted" }, "Opening the envelopes… ✉️"));
   try {
-    const snap = await fs.getDocs(fs.collection(db, "submissions"));
-    renderResults(snap.docs.map((d) => d.data()).filter((s) => PLAYERS.includes(s.name)));
+    const subs = await backend.loadSubmissions();
+    renderResults(subs.filter((s) => PLAYERS.includes(s.name)));
   } catch (ex) {
     console.error(ex);
     $app.replaceChildren(el("p", { class: "error" }, "Couldn't load results. Try refreshing."));
