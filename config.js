@@ -1,15 +1,10 @@
-// 1) Paste your Firebase web app settings here (Firebase console → Project settings → Your apps).
-//    These values are NOT secrets — security comes from firestore.rules.
-export const firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID",
-};
+// Supabase project settings (Supabase dashboard → Project Settings → API Keys).
+// The publishable key is meant to be public. The database rules in supabase.sql protect the data.
+// Never put the secret / service_role key here.
+export const SUPABASE_URL = "https://danxawiulyylygydxlwd.supabase.co";
+export const SUPABASE_KEY = "sb_publishable_leil_XjqwnsyVBZ9_aoSeg_IZasIkkC";
 
-// 2) Players. If you change this list, change the same list in firestore.rules too.
+// Players. If you change this list, change the same list in supabase.sql (ss_players) too.
 export const PLAYERS = [
   "Surabhi",
   "Jaspreet",
